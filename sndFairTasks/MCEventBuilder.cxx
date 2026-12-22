@@ -303,8 +303,48 @@ void MCEventBuilder::ProcessEvent() {
   }
 
   //------------------Preparations before chunking the data---------------------
-  auto idsMufi  = OrderedIds(sortedMuArrivalTimes,  firstT);
-  auto idsScifi = OrderedIds(sortedScifiArrivalTimes, firstT);
+    // Calculate physical time bins using the common earliest arrival time.
+    auto getPhysicalBin = [&](double time) {
+        return static_cast<long long>((time - firstT) / timeWindow);
+    };
+
+    // Collect occupied bins jointly for SciFi and MuFilter.
+    std::vector<long long> occupiedBins;
+    occupiedBins.reserve(sortedMuArrivalTimes.size() + sortedScifiArrivalTimes.size());
+
+    for (double time : sortedMuArrivalTimes) {
+        occupiedBins.push_back(getPhysicalBin(time));
+    }
+
+    for (double time : sortedScifiArrivalTimes) {
+        occupiedBins.push_back(getPhysicalBin(time));
+    }
+
+    // Skip only bins that are empty in both detector systems.
+    std::sort(occupiedBins.begin(), occupiedBins.end());
+    occupiedBins.erase(
+        std::unique(occupiedBins.begin(), occupiedBins.end()),
+        occupiedBins.end()
+    );
+
+    // Map each physical bin to a shared, consecutive chunk ID.
+    auto getSharedIds = [&](const std::vector<double>& times) {
+        std::vector<int> ids;
+        ids.reserve(times.size());
+
+        for (double time : times) {
+            long long bin = getPhysicalBin(time);
+            auto it = std::lower_bound(
+                occupiedBins.begin(), occupiedBins.end(), bin
+            );
+            ids.push_back(static_cast<int>(it - occupiedBins.begin()));
+        }
+
+        return ids;
+    };
+
+    auto idsMufi  = getSharedIds(sortedMuArrivalTimes);
+    auto idsScifi = getSharedIds(sortedScifiArrivalTimes);
 
   bool FirstEvent = true;
 
